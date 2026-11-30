@@ -28,7 +28,7 @@ COPY frontend/ ./
 RUN pnpm build
 
 # --- maggie binary (go:embeds the bundle built above) ---
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS maggie-build
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS maggie-build
 ARG MAGGIE_VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum* ./
@@ -42,7 +42,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # --- bd release binary, pinned to the version the team runs (steveyegge/beads) ---
 # Compiling bd from source with CGO cost about three minutes of every build.
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS bd-fetch
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS bd-fetch
 ARG BD_VERSION
 ADD https://github.com/steveyegge/beads/releases/download/${BD_VERSION}/beads_${BD_VERSION#v}_linux_amd64.tar.gz /tmp/
 ADD https://github.com/steveyegge/beads/releases/download/${BD_VERSION}/checksums.txt /tmp/
@@ -52,14 +52,14 @@ RUN cd /tmp \
  && cp bd /usr/local/bin/bd
 
 # --- dolt release binary ---
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS dolt-fetch
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS dolt-fetch
 ARG DOLT_VERSION
 ADD https://github.com/dolthub/dolt/releases/download/v${DOLT_VERSION}/dolt-linux-amd64.tar.gz /tmp/dolt.tgz
 RUN tar -xzf /tmp/dolt.tgz -C /tmp \
  && cp /tmp/dolt-linux-amd64/bin/dolt /usr/local/bin/dolt
 
 # --- runtime ---
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 ARG MAGGIE_VERSION=dev
 # image.source is what makes GHCR attach the package to the repo, so it appears
 # under Packages there and inherits the repo's README and visibility settings.
