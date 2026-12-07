@@ -13,5 +13,6 @@ minimumReleaseAgeExclude:
   - baseline-browser-mapping@2.11.35
   - electron-to-chromium@1.5.477
 # eslint 10 pins minimatch ^10, which has no fix for GHSA-g3hv-75wg-m249.
+# 11.0.7 fixes GHSA-cf2h-pxjq-68xw.
 overrides:
-  minimatch: ^11.0.1
+  minimatch: ^11.0.7
