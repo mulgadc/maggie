@@ -84,7 +84,7 @@ jobs:
           fetch-depth: 0
 
       - name: Publish Release
-        uses: softprops/action-gh-release@v3.0.4
+        uses: softprops/action-gh-release@v3.0.5
         env:
           IMAGE: ghcr.io/${{ github.repository }}
           VERSION: ${{ needs.image.outputs.version }}
