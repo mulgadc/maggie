@@ -43,6 +43,7 @@ export const Route = createRootRoute({
     pri: search.pri === undefined ? undefined : Number(search.pri),
     type: str(search.type),
     asgn: str(search.asgn),
+    own: str(search.own),
     lbl: str(search.lbl),
     sort: toSortKey(search.sort),
     dir: toSortDir(search.dir),

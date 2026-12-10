@@ -1,6 +1,8 @@
 import type { Issue } from "@/api"
 import {
-  ALL_STATUSES,
+  ALL_BUCKETS,
+  bucketOf,
+  facetLabels,
   allLabels,
   allPrefixes,
   applyFilters,
@@ -208,7 +210,7 @@ describe("paramsToFilters", () => {
   // A URL carrying only junk statuses would otherwise filter everything out and
   // show an empty table with no way to tell why.
   it("falls back to all statuses when none survive parsing", () => {
-    expect(paramsToFilters({ st: "nonsense" }).statuses).toEqual(ALL_STATUSES)
+    expect(paramsToFilters({ st: "nonsense" }).statuses).toEqual(ALL_BUCKETS)
   })
 
   it("reads the remaining filters", () => {
@@ -241,13 +243,14 @@ describe("filtersToParams", () => {
       pri: undefined,
       type: undefined,
       asgn: undefined,
+      own: undefined,
       lbl: undefined,
     })
   })
 
   it("omits the status list when every status is selected", () => {
     expect(
-      filtersToParams(filters({ statuses: [...ALL_STATUSES] })).st,
+      filtersToParams(filters({ statuses: [...ALL_BUCKETS] })).st,
     ).toBeUndefined()
   })
 
@@ -265,6 +268,7 @@ describe("filtersToParams", () => {
       priority: 1,
       type: "bug",
       assignee: "ana",
+      owner: "mrk@mulgadc.com",
       label: "ui",
     })
 
@@ -432,5 +436,86 @@ describe("label grouping", () => {
   it("omits the unlabeled bucket when every issue has a label", () => {
     const labeled = [issue("mg-1", { labels: ["ui"] })]
     expect(buildLabelGroups(labeled).map((g) => g.label)).toEqual(["ui"])
+  })
+})
+
+describe("bucketOf", () => {
+  it("buckets non-closed findings apart from real statuses", () => {
+    expect(bucketOf(issue("a", { issue_type: "finding" }))).toBe("finding")
+    expect(
+      bucketOf(issue("b", { issue_type: "finding", status: "blocked" })),
+    ).toBe("finding")
+  })
+
+  it("leaves closed findings and other types on their real status", () => {
+    expect(
+      bucketOf(issue("a", { issue_type: "finding", status: "closed" })),
+    ).toBe("closed")
+    expect(bucketOf(issue("b", { status: "in_progress" }))).toBe("in_progress")
+  })
+})
+
+describe("finding and owner filters", () => {
+  const rows = [
+    issue("t1"),
+    issue("f1", { issue_type: "finding" }),
+    issue("f2", { issue_type: "finding", status: "closed" }),
+    issue("o1", { owner: "mrk@mulgadc.com" }),
+  ]
+
+  const ids = (f: Filters) => applyFilters(rows, f).map((i) => i.id)
+
+  it("keeps findings out of the open pill", () => {
+    expect(ids(filters({ statuses: ["open"] }))).toEqual(["t1", "o1"])
+  })
+
+  it("shows findings under the finding pill only", () => {
+    expect(ids(filters({ statuses: ["finding"] }))).toEqual(["f1"])
+  })
+
+  it("filters by owner", () => {
+    expect(ids(filters({ owner: "mrk@mulgadc.com" }))).toEqual(["o1"])
+  })
+
+  it("round-trips finding and owner through the URL params", () => {
+    const f = filters({ statuses: ["finding"], owner: "mrk@mulgadc.com" })
+    const p = filtersToParams(f)
+
+    expect(p.st).toBe("finding")
+    expect(p.own).toBe("mrk@mulgadc.com")
+    expect(paramsToFilters(p)).toEqual(f)
+  })
+})
+
+describe("facetLabels", () => {
+  const rows = [
+    issue("a", { labels: ["ui", "api"] }),
+    issue("b", { labels: ["db"], priority: 1 }),
+    issue("c", { labels: ["ops"], assignee: "ana" }),
+  ]
+
+  it("lists every label when no other filter is active", () => {
+    expect(facetLabels(rows, EMPTY_FILTERS)).toEqual(["api", "db", "ops", "ui"])
+  })
+
+  it("only lists labels on issues passing the other filters", () => {
+    expect(facetLabels(rows, filters({ priority: 1 }))).toEqual(["db"])
+    expect(facetLabels(rows, filters({ assignee: "ana" }))).toEqual(["ops"])
+  })
+
+  it("ignores the label filter itself when faceting", () => {
+    expect(facetLabels(rows, filters({ label: "ui" }))).toEqual([
+      "api",
+      "db",
+      "ops",
+      "ui",
+    ])
+  })
+
+  it("keeps a selected label that no longer matches", () => {
+    expect(facetLabels(rows, filters({ priority: 1, label: "ui" }))).toEqual([
+      "db",
+      "ui",
+    ])
   })
 })

@@ -8,30 +8,47 @@ export const ALL_STATUSES: Status[] = [
   "closed",
 ]
 
-// An "all" value for priority, type, assignee or label means "no filter".
+// StatusBucket is what the status pills filter on: a real status, or the
+// "finding" pseudo-status that pulls non-closed findings out of the real ones
+// (findings are not actionable work, so they must not inflate "open" etc).
+export type StatusBucket = Status | "finding"
+
+export const ALL_BUCKETS: StatusBucket[] = [...ALL_STATUSES, "finding"]
+
+// bucketOf returns the pill an issue is counted under. Closed findings stay
+// under "closed" since they are done.
+export function bucketOf(i: Issue): StatusBucket {
+  return i.issue_type === "finding" && i.status !== "closed"
+    ? "finding"
+    : i.status
+}
+
+// An "all" value for priority, type, assignee, owner or label means "no filter".
 export interface Filters {
   // matches id or title (substring, case-insensitive)
   text: string
   // glob on id, e.g. "mulga-siv-*"
   idGlob: string
-  // included statuses; full set = no filter
-  statuses: Status[]
+  // included status buckets; full set = no filter
+  statuses: StatusBucket[]
   priority: number | "all"
   type: string
   assignee: string
+  owner: string
   // issue must carry this label
   label: string
 }
 
-const STATUS_SET = new Set<string>(ALL_STATUSES)
+const BUCKET_SET = new Set<string>(ALL_BUCKETS)
 
 export const EMPTY_FILTERS: Filters = {
   text: "",
   idGlob: "",
-  statuses: [...ALL_STATUSES],
+  statuses: [...ALL_BUCKETS],
   priority: "all",
   type: "all",
   assignee: "all",
+  owner: "all",
   label: "all",
 }
 
@@ -84,7 +101,7 @@ export function applyFilters(issues: Issue[], f: Filters): Issue[] {
       return false
     }
 
-    if (!f.statuses.includes(i.status)) {
+    if (!f.statuses.includes(bucketOf(i))) {
       return false
     }
 
@@ -97,6 +114,10 @@ export function applyFilters(issues: Issue[], f: Filters): Issue[] {
     }
 
     if (f.assignee !== "all" && (i.assignee ?? "") !== f.assignee) {
+      return false
+    }
+
+    if (f.owner !== "all" && (i.owner ?? "") !== f.owner) {
       return false
     }
 
@@ -148,6 +169,7 @@ export interface TableSearch {
   pri?: number
   type?: string
   asgn?: string
+  own?: string
   // filter to a single label
   lbl?: string
   sort?: SortKey
@@ -158,16 +180,17 @@ export interface TableSearch {
 
 export function paramsToFilters(s: TableSearch): Filters {
   const sts = s.st
-    ? s.st.split(",").filter((v): v is Status => STATUS_SET.has(v))
-    : [...ALL_STATUSES]
+    ? s.st.split(",").filter((v): v is StatusBucket => BUCKET_SET.has(v))
+    : [...ALL_BUCKETS]
 
   return {
     text: s.q ?? "",
     idGlob: s.idg ?? "",
-    statuses: sts.length ? sts : [...ALL_STATUSES],
+    statuses: sts.length ? sts : [...ALL_BUCKETS],
     priority: s.pri ?? "all",
     type: s.type ?? "all",
     assignee: s.asgn ?? "all",
+    owner: s.own ?? "all",
     label: s.lbl ?? "all",
   }
 }
@@ -210,12 +233,13 @@ export function filtersToParams(f: Filters): TableSearch {
     q: f.text || undefined,
     idg: f.idGlob || undefined,
     st:
-      f.statuses.length === ALL_STATUSES.length
+      f.statuses.length === ALL_BUCKETS.length
         ? undefined
         : f.statuses.join(","),
     pri: f.priority === "all" ? undefined : f.priority,
     type: f.type === "all" ? undefined : f.type,
     asgn: f.assignee === "all" ? undefined : f.assignee,
+    own: f.owner === "all" ? undefined : f.owner,
     lbl: f.label === "all" ? undefined : f.label,
   }
 }
@@ -306,6 +330,20 @@ export interface LabelGroup {
 // allLabels returns every distinct label across the issues, sorted.
 export function allLabels(issues: Issue[]): string[] {
   return uniqueSorted(issues.flatMap((i) => i.labels ?? []))
+}
+
+// facetLabels lists the labels present on issues that pass every filter except
+// the label one, so the dropdown only offers labels that can still match. The
+// currently selected label is kept even when absent, so the select never
+// silently loses its value.
+export function facetLabels(issues: Issue[], f: Filters): string[] {
+  const labels = allLabels(applyFilters(issues, { ...f, label: "all" }))
+
+  if (f.label === "all" || labels.includes(f.label)) {
+    return labels
+  }
+
+  return uniqueSorted([...labels, f.label])
 }
 
 // buildLabelGroups buckets issues by label (alphabetical), with the unlabeled
