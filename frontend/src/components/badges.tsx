@@ -1,4 +1,5 @@
 import type { Status } from "@/api"
+import type { StatusBucket } from "@/lib/filter"
 
 const STATUS_STYLE = {
   open: "text-st-open bg-st-open/12 ring-st-open/25",
@@ -15,7 +16,8 @@ const STATUS_DOT = {
   blocked: "bg-st-blocked",
   deferred: "bg-st-deferred",
   closed: "bg-st-closed",
-} satisfies Record<Status, string>
+  finding: "bg-st-finding",
+} satisfies Record<StatusBucket, string>
 
 // Indexed by priority; anything outside P0-P4 falls back to the last entry.
 const PRIORITY_STYLE = [
@@ -82,7 +84,7 @@ export function LabelChip({ label }: { label: string }) {
   )
 }
 
-export function StatusDot({ status }: { status: Status }) {
+export function StatusDot({ status }: { status: StatusBucket }) {
   return (
     <span
       className={`inline-block size-2 shrink-0 rounded-full ${STATUS_DOT[status]}`}

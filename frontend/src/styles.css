@@ -17,6 +17,8 @@
   --color-st-blocked: #f0556b;
   --color-st-deferred: #a78bfa;
   --color-st-closed: #5b6675;
+  /* Pseudo-status bucket for findings, which are not actionable work */
+  --color-st-finding: #f472b6;
 
   /* Priority P0..P4 */
   --color-pr-0: #f0556b;

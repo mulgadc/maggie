@@ -1,15 +1,15 @@
 import { X } from "lucide-react"
 import { useMemo } from "react"
 
-import type { Status } from "@/api"
 import { StatusDot } from "@/components/badges"
 import {
-  ALL_STATUSES,
-  allLabels,
+  ALL_BUCKETS,
   applyFilters,
   EMPTY_FILTERS,
+  facetLabels,
   type Filters,
   type GroupMode,
+  type StatusBucket,
   toGroupMode,
   uniqueSorted,
 } from "@/lib/filter"
@@ -22,10 +22,10 @@ function StatusChips({
   active,
   onChange,
 }: {
-  active: Status[]
-  onChange: (next: Status[]) => void
+  active: StatusBucket[]
+  onChange: (next: StatusBucket[]) => void
 }) {
-  const toggle = (s: Status) => {
+  const toggle = (s: StatusBucket) => {
     onChange(
       active.includes(s) ? active.filter((x) => x !== s) : [...active, s],
     )
@@ -33,7 +33,7 @@ function StatusChips({
 
   return (
     <div className="flex items-center gap-1">
-      {ALL_STATUSES.map((s) => {
+      {ALL_BUCKETS.map((s) => {
         const on = active.includes(s)
 
         return (
@@ -80,7 +80,8 @@ export function FilterBar({
     [all],
   )
 
-  const labels = useMemo(() => allLabels(all), [all])
+  const owners = useMemo(() => uniqueSorted(all.map((i) => i.owner)), [all])
+  const labels = useMemo(() => facetLabels(all, filters), [all, filters])
 
   const matched = useMemo(
     () => applyFilters(all, filters).length,
@@ -152,6 +153,20 @@ export function FilterBar({
           {assignees.map((a) => (
             <option key={a} value={a}>
               {a}
+            </option>
+          ))}
+        </select>
+        <select
+          className={`${FIELD} max-w-48`}
+          value={filters.owner}
+          onChange={(e) => {
+            set({ owner: e.target.value })
+          }}
+        >
+          <option value="all">owner: all</option>
+          {owners.map((o) => (
+            <option key={o} value={o}>
+              {o}
             </option>
           ))}
         </select>
