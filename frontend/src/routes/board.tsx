@@ -3,21 +3,17 @@ import { useMemo, useState } from "react"
 
 import type { Issue, Status, UpdatePayload } from "@/api"
 import { IssueCard } from "@/components/issue-card"
+import { useStatusMeta } from "@/components/status-meta"
 import { useActor } from "@/lib/actor"
 import { applyFilters, paramsToFilters } from "@/lib/filter"
+import { CORE_STATUSES, statusLabel } from "@/lib/status"
 import { useActors, useIssues, useUpdateIssue } from "@/queries"
+
+const CORE_STATUS_SET = new Set<string>(CORE_STATUSES)
 
 export const Route = createFileRoute("/board")({
   component: Board,
 })
-
-const COLUMNS: Status[] = [
-  "open",
-  "in_progress",
-  "blocked",
-  "deferred",
-  "closed",
-]
 
 // A pending claim: an unassigned bead dropped into in_progress prompts for an
 // assignee before the move is applied.
@@ -40,6 +36,7 @@ function Board() {
   const navigate = useNavigate()
   const search = Route.useSearch()
   const { data, isLoading, error } = useIssues()
+  const { statuses, buckets, isDone } = useStatusMeta()
   const [actor] = useActor()
   const update = useUpdateIssue()
 
@@ -47,12 +44,39 @@ function Board() {
   const [overCol, setOverCol] = useState<Status | null>(null)
   const [claim, setClaim] = useState<Claim | null>(null)
 
-  const filters = paramsToFilters(search)
+  const issues = useMemo(() => data ?? [], [data])
+
+  const filters = paramsToFilters(search, buckets)
 
   const items = useMemo(
-    () => applyFilters(data ?? [], filters),
-    [data, filters],
+    () => applyFilters(issues, filters, isDone),
+    [issues, filters, isDone],
   )
+
+  // Columns are the five core statuses plus bd statuses that have at least one
+  // issue globally; finding stays a filter bucket, not a column.
+  const counts = useMemo(() => {
+    const c = new Map<string, number>()
+
+    for (const i of issues) {
+      c.set(i.status, (c.get(i.status) ?? 0) + 1)
+    }
+
+    return c
+  }, [issues])
+
+  const columns = useMemo(() => {
+    const extra = statuses
+      .map((s) => s.name)
+      .filter(
+        (name) =>
+          !CORE_STATUS_SET.has(name) &&
+          name !== "finding" &&
+          (counts.get(name) ?? 0) > 0,
+      )
+
+    return [...CORE_STATUSES, ...extra]
+  }, [counts, statuses])
 
   const select = async (id: string) => {
     await navigate({ to: ".", search: (s) => ({ ...s, issue: id }) })
@@ -99,7 +123,7 @@ function Board() {
     return <p className="text-st-blocked">error: {error.message}</p>
   }
 
-  const grouped = new Map<Status, Issue[]>(COLUMNS.map((s) => [s, []]))
+  const grouped = new Map<Status, Issue[]>(columns.map((s) => [s, []]))
 
   for (const issue of items) {
     grouped.get(issue.status)?.push(issue)
@@ -114,7 +138,7 @@ function Board() {
         </p>
       )}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3.5">
-        {COLUMNS.map((status) => (
+        {columns.map((status) => (
           <section
             key={status}
             onDragOver={(e) => {
@@ -134,7 +158,7 @@ function Board() {
             }`}
           >
             <h2 className="mb-2 px-1 text-xs tracking-widest text-muted uppercase">
-              {status.replace("_", " ")} ({grouped.get(status)?.length ?? 0})
+              {statusLabel(status)} ({grouped.get(status)?.length ?? 0})
             </h2>
             {grouped.get(status)?.map((issue) => (
               <div

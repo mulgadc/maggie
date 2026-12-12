@@ -17,6 +17,8 @@
   --color-st-blocked: #f0556b;
   --color-st-deferred: #a78bfa;
   --color-st-closed: #5b6675;
+  --color-st-pinned: #94a3b8;
+  --color-st-hooked: #34d399;
   /* Pseudo-status bucket for findings, which are not actionable work */
   --color-st-finding: #f472b6;
 

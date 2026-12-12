@@ -1,23 +1,9 @@
+import type { CSSProperties } from "react"
+
 import type { Status } from "@/api"
+import { useStatusMeta } from "@/components/status-meta"
 import type { StatusBucket } from "@/lib/filter"
-
-const STATUS_STYLE = {
-  open: "text-st-open bg-st-open/12 ring-st-open/25",
-  in_progress:
-    "text-st-in_progress bg-st-in_progress/12 ring-st-in_progress/25",
-  blocked: "text-st-blocked bg-st-blocked/12 ring-st-blocked/25",
-  deferred: "text-st-deferred bg-st-deferred/12 ring-st-deferred/25",
-  closed: "text-st-closed bg-st-closed/12 ring-st-closed/25",
-} satisfies Record<Status, string>
-
-const STATUS_DOT = {
-  open: "bg-st-open",
-  in_progress: "bg-st-in_progress",
-  blocked: "bg-st-blocked",
-  deferred: "bg-st-deferred",
-  closed: "bg-st-closed",
-  finding: "bg-st-finding",
-} satisfies Record<StatusBucket, string>
+import { labelHue, statusLabel } from "@/lib/status"
 
 // Indexed by priority; anything outside P0-P4 falls back to the last entry.
 const PRIORITY_STYLE = [
@@ -31,11 +17,25 @@ const PRIORITY_STYLE = [
 const PILL =
   "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 font-medium text-xs ring-1 ring-inset"
 
+// Status colours are derived at runtime, so the tint has to be inline: a
+// Tailwind class name cannot carry a dynamic colour. color-mix in oklab keeps
+// the old Tailwind output's 12% background / 25% ring recipe.
+function tint(color: string): CSSProperties {
+  return {
+    color,
+    backgroundColor: `color-mix(in oklab, ${color} 12%, transparent)`,
+    ["--tw-ring-color" as string]: `color-mix(in oklab, ${color} 25%, transparent)`,
+  }
+}
+
 export function StatusBadge({ status }: { status: Status }) {
+  const { color } = useStatusMeta()
+  const c = color(status)
+
   return (
-    <span className={`${PILL} ${STATUS_STYLE[status]}`}>
-      <span className={`size-1.5 rounded-full ${STATUS_DOT[status]}`} />
-      {status.replace("_", " ")}
+    <span className={PILL} style={tint(c)}>
+      <span className="size-1.5 rounded-full" style={{ backgroundColor: c }} />
+      {statusLabel(status)}
     </span>
   )
 }
@@ -56,16 +56,6 @@ export function TypeBadge({ type }: { type: string }) {
 }
 
 // labelHue maps a label to a stable hue so each tag keeps one colour everywhere.
-export function labelHue(label: string): number {
-  let h = 0
-
-  for (let i = 0; i < label.length; i++) {
-    h = (h * 31 + (label.codePointAt(i) ?? 0)) % 360
-  }
-
-  return h
-}
-
 export function LabelChip({ label }: { label: string }) {
   const h = labelHue(label)
 
@@ -85,9 +75,12 @@ export function LabelChip({ label }: { label: string }) {
 }
 
 export function StatusDot({ status }: { status: StatusBucket }) {
+  const { color } = useStatusMeta()
+
   return (
     <span
-      className={`inline-block size-2 shrink-0 rounded-full ${STATUS_DOT[status]}`}
+      className="inline-block size-2 shrink-0 rounded-full"
+      style={{ backgroundColor: color(status) }}
       title={status}
     />
   )

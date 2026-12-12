@@ -9,6 +9,7 @@ import {
   fetchIssue,
   fetchIssues,
   fetchReady,
+  fetchStatuses,
   updateIssue,
 } from "@/api"
 
@@ -35,6 +36,16 @@ export function useActors() {
     queryKey: ["actors"],
     queryFn: fetchActors,
     staleTime: 30 * 60_000,
+  })
+}
+
+// Status metadata changes rarely; the endpoint is bd-backed, so cache it fresh
+// for a few minutes instead of polling alongside the issue lists.
+export function useStatuses() {
+  return useQuery({
+    queryKey: ["statuses"],
+    queryFn: fetchStatuses,
+    staleTime: 5 * 60_000,
   })
 }
 

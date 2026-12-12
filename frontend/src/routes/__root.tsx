@@ -9,6 +9,7 @@ import {
 import { ActorMenu } from "@/components/actor-menu"
 import { FilterBar } from "@/components/filter-bar"
 import { IssueDetail } from "@/components/issue-detail"
+import { useStatusMeta } from "@/components/status-meta"
 import {
   type Filters,
   filtersToParams,
@@ -63,7 +64,8 @@ function RootLayout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const search = Route.useSearch()
-  const filters = paramsToFilters(search)
+  const { buckets } = useStatusMeta()
+  const filters = paramsToFilters(search, buckets)
 
   const closeDetail = async () => {
     await navigate({ to: ".", search: (s) => ({ ...s, issue: undefined }) })
@@ -76,7 +78,7 @@ function RootLayout() {
   const onFilters = async (f: Filters) => {
     await navigate({
       to: ".",
-      search: (s) => ({ ...s, ...filtersToParams(f) }),
+      search: (s) => ({ ...s, ...filtersToParams(f, buckets) }),
     })
   }
 

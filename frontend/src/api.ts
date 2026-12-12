@@ -1,4 +1,26 @@
-export type Status = "open" | "in_progress" | "blocked" | "deferred" | "closed"
+export type Status = string
+
+export type StatusCategory =
+  | "active"
+  | "wip"
+  | "done"
+  | "frozen"
+  | "unspecified"
+
+export interface StatusInfo {
+  name: string
+  category: StatusCategory
+  icon?: string
+  description?: string
+}
+
+// StatusesResponse mirrors `bd statuses --json`: bd is the source of truth for
+// both the built-in and custom status sets.
+export interface StatusesResponse {
+  schema_version?: number
+  built_in_statuses: StatusInfo[]
+  custom_statuses?: StatusInfo[]
+}
 
 export interface DepRef {
   id: string
@@ -67,6 +89,10 @@ export async function fetchIssues(): Promise<Issue[]> {
 
 export async function fetchReady(): Promise<Issue[]> {
   return await getJSON<Issue[]>("/api/ready")
+}
+
+export async function fetchStatuses(): Promise<StatusesResponse> {
+  return await getJSON<StatusesResponse>("/api/statuses")
 }
 
 export async function fetchGraph(): Promise<Edge[]> {

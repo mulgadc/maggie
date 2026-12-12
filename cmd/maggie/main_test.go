@@ -177,7 +177,9 @@ func TestParseList(t *testing.T) {
 		{"all", "all=true", beads.ListOpts{All: true}},
 		{"all only honours the literal true", "all=1", beads.ListOpts{}},
 		{"status", "status=in_progress", beads.ListOpts{Status: "in_progress"}},
-		{"unknown status is dropped", "status=wontfix", beads.ListOpts{}},
+		{"custom status survives validation", "status=review", beads.ListOpts{Status: "review"}},
+		{"well-formed unknown status is forwarded for bd to validate", "status=wontfix", beads.ListOpts{Status: "wontfix"}},
+		{"malformed status is dropped", "status=Review", beads.ListOpts{}},
 		{"priority", "priority=3", beads.ListOpts{Priority: "3"}},
 		{"out of range priority is dropped", "priority=9", beads.ListOpts{}},
 		{"limit", "limit=42", beads.ListOpts{Limit: 42}},
@@ -297,7 +299,7 @@ func TestUpdateRejectsInvalidFields(t *testing.T) {
 	}{
 		{"malformed json", `{`},
 		{"bad id", `{"id":"mg 1","actor":"ana","status":"open"}`},
-		{"bad status", `{"id":"mg-1","actor":"ana","status":"wontfix"}`},
+		{"bad status", `{"id":"mg-1","actor":"ana","status":"Not A Status"}`},
 		{"bad priority", `{"id":"mg-1","actor":"ana","priority":"9"}`},
 		{"bad assignee", `{"id":"mg-1","actor":"ana","assignee":"a b"}`},
 		{"bad add label", `{"id":"mg-1","actor":"ana","add_labels":["a b"]}`},
@@ -323,6 +325,47 @@ func TestUpdateAcceptsClearedAssignee(t *testing.T) {
 	resp := post(t, c, url+"/api/issue/update", `{"id":"mg-1","actor":"ana","assignee":""}`)
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("status = %d, want 200", resp.StatusCode)
+	}
+}
+
+// Status names are configured in bd, so a custom name must reach bd rather than
+// being rejected against a list baked into maggie.
+func TestUpdateAcceptsCustomStatus(t *testing.T) {
+	c, url, _ := newServer(t, "1", nil)
+	resp := post(t, c, url+"/api/issue/update", `{"id":"mg-1","actor":"ana","status":"review"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want 200", resp.StatusCode)
+	}
+}
+
+func TestUpdateFieldsAcceptsBdStatusNames(t *testing.T) {
+	for _, s := range []string{"open", "review", "test", "wontfix", "in-progress", "a_b"} {
+		t.Run(s, func(t *testing.T) {
+			f, err := (updateBody{Status: s}).fields()
+			if err != nil {
+				t.Fatalf("fields(%q): %v", s, err)
+			}
+			if f.Status != s {
+				t.Errorf("status = %q, want %q forwarded unchanged", f.Status, s)
+			}
+		})
+	}
+}
+
+func TestUpdateFieldsRejectsMalformedStatuses(t *testing.T) {
+	for _, s := range []string{
+		"Review",
+		" open",
+		"open status",
+		"open;rm -rf /",
+		"9leading",
+		strings.Repeat("a", 65),
+	} {
+		t.Run(s, func(t *testing.T) {
+			if _, err := (updateBody{Status: s}).fields(); err == nil {
+				t.Errorf("fields(%q) succeeded, want a validation error", s)
+			}
+		})
 	}
 }
 
@@ -462,6 +505,36 @@ func TestReadyEndpoint(t *testing.T) {
 	}
 	if got := readArgv(t, argv); !slices.Equal(got, []string{"ready", "--json"}) {
 		t.Errorf("argv = %q, want [ready --json]", got)
+	}
+}
+
+// /api/statuses is a raw pass-through: the SPA owns status metadata, so maggie
+// must not reshape or cache bd's response.
+func TestStatusesEndpointForwardsBdJSON(t *testing.T) {
+	c, url, argv := newServer(t, "1", nil)
+	const statusJSON = `{"schema_version":1,"built_in_statuses":[{"name":"open","category":"active"}],"custom_statuses":[{"name":"review","category":"active"}]}`
+	t.Setenv(stubOutEnv, statusJSON)
+
+	resp := get(t, c, url+"/api/statuses")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	if got := body(t, resp); got != statusJSON {
+		t.Errorf("body = %q, want the raw bd JSON", got)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", ct)
+	}
+	if got := readArgv(t, argv); !slices.Equal(got, []string{"statuses", "--json"}) {
+		t.Errorf("argv = %q, want [statuses --json]", got)
+	}
+}
+
+func TestStatusesEndpointUpstreamFailure(t *testing.T) {
+	c, url, _ := newServer(t, "fail", nil)
+	resp := get(t, c, url+"/api/statuses")
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Errorf("status = %d, want 502", resp.StatusCode)
 	}
 }
 

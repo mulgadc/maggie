@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useMemo } from "react"
 
 import { IssueTable } from "@/components/issue-table"
+import { useStatusMeta } from "@/components/status-meta"
 import {
   applyFilters,
   buildGroups,
@@ -22,14 +23,15 @@ function Table() {
   const navigate = useNavigate()
   const search = Route.useSearch()
   const { data, isLoading, error } = useIssues()
+  const { buckets, isDone } = useStatusMeta()
   const mode = search.group ?? "none"
 
-  const filters = paramsToFilters(search)
+  const filters = paramsToFilters(search, buckets)
   const sort = paramsToSort(search)
 
   const rows = useMemo(
-    () => sortIssues(applyFilters(data ?? [], filters), sort),
-    [data, filters, sort],
+    () => sortIssues(applyFilters(data ?? [], filters, isDone), sort),
+    [data, filters, isDone, sort],
   )
 
   const groups = useMemo(

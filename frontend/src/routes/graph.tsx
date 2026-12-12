@@ -21,17 +21,12 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import type { Issue, Status } from "@/api"
-import { labelHue } from "@/components/badges"
+import { useStatusMeta } from "@/components/status-meta"
 import { applyFilters, paramsToFilters } from "@/lib/filter"
+import { CORE_STATUSES, labelHue, statusLabel } from "@/lib/status"
 import { useGraph, useIssues } from "@/queries"
 
-const STATUS_VAR = {
-  open: "var(--color-st-open)",
-  in_progress: "var(--color-st-in_progress)",
-  blocked: "var(--color-st-blocked)",
-  deferred: "var(--color-st-deferred)",
-  closed: "var(--color-st-closed)",
-} satisfies Record<Status, string>
+const CORE_STATUS_SET = new Set<string>(CORE_STATUSES)
 
 interface Node extends SimulationNodeDatum {
   id: string
@@ -58,15 +53,19 @@ function Graph() {
   const search = Route.useSearch()
   const { data: issues, isLoading: li } = useIssues()
   const { data: edges, isLoading: le, error } = useGraph()
+  const { buckets, isDone } = useStatusMeta()
 
   // Apply the shared filter bar so the graph honours the same status/label/etc
   // filters as the table and board. The result has to be referentially stable:
   // a fresh node array each render restarts the simulation before it can tick.
-  const filters = useMemo(() => paramsToFilters(search), [search])
+  const filters = useMemo(
+    () => paramsToFilters(search, buckets),
+    [search, buckets],
+  )
 
   const filtered = useMemo(
-    () => applyFilters(issues ?? [], filters),
-    [issues, filters],
+    () => applyFilters(issues ?? [], filters, isDone),
+    [issues, filters, isDone],
   )
 
   const hasLabels = useMemo(
@@ -202,6 +201,7 @@ function ForceGraph({
 }) {
   const svgRef = useRef<SVGSVGElement>(null)
   const simRef = useRef<Simulation<Node, Link>>(null)
+  const { color } = useStatusMeta()
   // d3 mutates node.x/node.y in place, which no renderer can observe. Each tick
   // snapshots them into state so the positions the graph draws are a value.
   const [pos, setPos] = useState<PosMap>(new Map())
@@ -445,7 +445,7 @@ function ForceGraph({
             >
               <circle
                 r={9}
-                fill={STATUS_VAR[n.status]}
+                fill={color(n.status)}
                 stroke="var(--color-bg)"
                 strokeWidth={2}
               />
@@ -462,7 +462,7 @@ function ForceGraph({
           ))}
         </g>
       </svg>
-      <Legend />
+      <Legend nodes={nodes} />
       <div className="absolute bottom-3 left-3 flex gap-2">
         <button
           type="button"
@@ -491,24 +491,29 @@ function ForceGraph({
   )
 }
 
-function Legend() {
-  const items: Status[] = [
-    "open",
-    "in_progress",
-    "blocked",
-    "deferred",
-    "closed",
+function Legend({ nodes }: { nodes: Node[] }) {
+  const { statuses, color } = useStatusMeta()
+  const present = new Set(nodes.map((n) => n.status))
+
+  const items = [
+    ...CORE_STATUSES,
+    ...statuses
+      .map((s) => s.name)
+      .filter(
+        (name) =>
+          !CORE_STATUS_SET.has(name) && name !== "finding" && present.has(name),
+      ),
   ]
 
   return (
-    <div className="absolute top-3 right-3 rounded-md border border-line bg-bg/80 px-3 py-2 text-xs">
+    <div className="absolute top-3 right-3 max-h-[70%] overflow-auto rounded-md border border-line bg-bg/80 px-3 py-2 text-xs">
       {items.map((s) => (
         <div key={s} className="flex items-center gap-2 py-0.5">
           <span
             className="inline-block h-2.5 w-2.5 rounded-full"
-            style={{ background: STATUS_VAR[s] }}
+            style={{ background: color(s) }}
           />
-          <span className="text-muted">{s.replace("_", " ")}</span>
+          <span className="text-muted">{statusLabel(s)}</span>
         </div>
       ))}
     </div>

@@ -1,26 +1,23 @@
 import type { Issue, Status } from "@/api"
+import { CORE_STATUSES, FALLBACK_STATUSES } from "@/lib/status"
 
-export const ALL_STATUSES: Status[] = [
-  "open",
-  "in_progress",
-  "blocked",
-  "deferred",
-  "closed",
-]
+export const ALL_STATUSES: Status[] = FALLBACK_STATUSES.map((s) => s.name)
 
-// StatusBucket is what the status pills filter on: a real status, or the
-// "finding" pseudo-status that pulls non-closed findings out of the real ones
-// (findings are not actionable work, so they must not inflate "open" etc).
-export type StatusBucket = Status | "finding"
+// StatusBucket is a real bd status name or the "finding" pseudo-status that
+// pulls non-closed findings out of the real ones (findings are not actionable
+// work, so they must not inflate "open" etc). Status is an open string because
+// bd statuses are configurable.
+export type StatusBucket = Status
 
 export const ALL_BUCKETS: StatusBucket[] = [...ALL_STATUSES, "finding"]
 
-// bucketOf returns the pill an issue is counted under. Closed findings stay
-// under "closed" since they are done.
-export function bucketOf(i: Issue): StatusBucket {
-  return i.issue_type === "finding" && i.status !== "closed"
-    ? "finding"
-    : i.status
+// bucketOf returns the pill an issue is counted under. Done findings stay
+// under their real status since they are finished.
+export function bucketOf(
+  i: Issue,
+  isDone: (status: Status) => boolean = (status) => status === "closed",
+): StatusBucket {
+  return i.issue_type === "finding" && !isDone(i.status) ? "finding" : i.status
 }
 
 // An "all" value for priority, type, assignee, owner or label means "no filter".
@@ -39,18 +36,25 @@ export interface Filters {
   label: string
 }
 
-const BUCKET_SET = new Set<string>(ALL_BUCKETS)
-
-export const EMPTY_FILTERS: Filters = {
-  text: "",
-  idGlob: "",
-  statuses: [...ALL_BUCKETS],
-  priority: "all",
-  type: "all",
-  assignee: "all",
-  owner: "all",
-  label: "all",
+// emptyFilters is the unfiltered state for a given set of status buckets; the
+// caller supplies the live buckets from /api/statuses. EMPTY_FILTERS is the
+// built-in fallback for tests and first render.
+export function emptyFilters(
+  buckets: readonly string[] = ALL_BUCKETS,
+): Filters {
+  return {
+    text: "",
+    idGlob: "",
+    statuses: [...buckets],
+    priority: "all",
+    type: "all",
+    assignee: "all",
+    owner: "all",
+    label: "all",
+  }
 }
+
+export const EMPTY_FILTERS: Filters = emptyFilters()
 
 // GroupMode controls how the table nests rows: by epic hierarchy, by label, or
 // flat.
@@ -81,7 +85,11 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${escaped}$`, "i")
 }
 
-export function applyFilters(issues: Issue[], f: Filters): Issue[] {
+export function applyFilters(
+  issues: Issue[],
+  f: Filters,
+  isDone?: (status: Status) => boolean,
+): Issue[] {
   const text = f.text.trim().toLowerCase()
   const glob = f.idGlob.trim()
   const re = glob ? globToRegExp(glob) : null
@@ -101,7 +109,7 @@ export function applyFilters(issues: Issue[], f: Filters): Issue[] {
       return false
     }
 
-    if (!f.statuses.includes(bucketOf(i))) {
+    if (!f.statuses.includes(bucketOf(i, isDone))) {
       return false
     }
 
@@ -127,6 +135,47 @@ export function applyFilters(issues: Issue[], f: Filters): Issue[] {
 
     return true
   })
+}
+
+const ALWAYS_VISIBLE_STATUSES = new Set<string>([...CORE_STATUSES, "finding"])
+
+// facetStatusChips returns the status chips to render: core statuses and
+// finding always, plus other bd statuses whose bucket still has a row after
+// every filter except status. A selected zero chip is hidden; the selection
+// stays in the URL.
+export function facetStatusChips(
+  issues: Issue[],
+  f: Filters,
+  statusNames: readonly string[],
+  isDone?: (status: Status) => boolean,
+): StatusBucket[] {
+  const withoutStatus = applyFilters(
+    issues,
+    { ...f, statuses: [...statusNames] },
+    isDone,
+  )
+
+  const present = new Set<StatusBucket>(
+    withoutStatus.map((i) => bucketOf(i, isDone)),
+  )
+
+  const ordered = [...CORE_STATUSES, "finding", ...statusNames]
+  const seen = new Set<string>()
+  const out: StatusBucket[] = []
+
+  for (const name of ordered) {
+    if (seen.has(name)) {
+      continue
+    }
+
+    seen.add(name)
+
+    if (ALWAYS_VISIBLE_STATUSES.has(name) || present.has(name)) {
+      out.push(name)
+    }
+  }
+
+  return out
 }
 
 function cmp(a: Issue, b: Issue, key: SortKey): number {
@@ -178,15 +227,22 @@ export interface TableSearch {
   group?: GroupMode
 }
 
-export function paramsToFilters(s: TableSearch): Filters {
+// paramsToFilters parses a shared URL against the full bucket universe. Unknown
+// tokens are dropped; a URL with only unknown tokens falls back to all buckets.
+export function paramsToFilters(
+  s: TableSearch,
+  buckets: readonly string[] = ALL_BUCKETS,
+): Filters {
+  const allowed = new Set(buckets)
+
   const sts = s.st
-    ? s.st.split(",").filter((v): v is StatusBucket => BUCKET_SET.has(v))
-    : [...ALL_BUCKETS]
+    ? [...new Set(s.st.split(",").filter((v) => allowed.has(v)))]
+    : [...buckets]
 
   return {
     text: s.q ?? "",
     idGlob: s.idg ?? "",
-    statuses: sts.length ? sts : [...ALL_BUCKETS],
+    statuses: sts.length ? sts : [...buckets],
     priority: s.pri ?? "all",
     type: s.type ?? "all",
     assignee: s.asgn ?? "all",
@@ -228,14 +284,24 @@ export function toGroupMode(v: unknown): GroupMode | undefined {
 
 // filtersToParams / sortToParams emit only non-default values so shared URLs
 // stay short. Defaults map to undefined, which removes the key on navigate.
-export function filtersToParams(f: Filters): TableSearch {
+function sameStatuses(
+  selected: readonly string[],
+  buckets: readonly string[],
+): boolean {
+  const a = new Set(selected)
+  const b = new Set(buckets)
+
+  return a.size === b.size && [...a].every((s) => b.has(s))
+}
+
+export function filtersToParams(
+  f: Filters,
+  buckets: readonly string[] = ALL_BUCKETS,
+): TableSearch {
   return {
     q: f.text || undefined,
     idg: f.idGlob || undefined,
-    st:
-      f.statuses.length === ALL_BUCKETS.length
-        ? undefined
-        : f.statuses.join(","),
+    st: sameStatuses(f.statuses, buckets) ? undefined : f.statuses.join(","),
     pri: f.priority === "all" ? undefined : f.priority,
     type: f.type === "all" ? undefined : f.type,
     asgn: f.assignee === "all" ? undefined : f.assignee,
@@ -336,8 +402,12 @@ export function allLabels(issues: Issue[]): string[] {
 // the label one, so the dropdown only offers labels that can still match. The
 // currently selected label is kept even when absent, so the select never
 // silently loses its value.
-export function facetLabels(issues: Issue[], f: Filters): string[] {
-  const labels = allLabels(applyFilters(issues, { ...f, label: "all" }))
+export function facetLabels(
+  issues: Issue[],
+  f: Filters,
+  isDone?: (status: Status) => boolean,
+): string[] {
+  const labels = allLabels(applyFilters(issues, { ...f, label: "all" }, isDone))
 
   if (f.label === "all" || labels.includes(f.label)) {
     return labels

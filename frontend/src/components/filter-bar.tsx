@@ -2,26 +2,30 @@ import { X } from "lucide-react"
 import { useMemo } from "react"
 
 import { StatusDot } from "@/components/badges"
+import { useStatusMeta } from "@/components/status-meta"
 import {
-  ALL_BUCKETS,
   applyFilters,
-  EMPTY_FILTERS,
+  emptyFilters,
   facetLabels,
+  facetStatusChips,
   type Filters,
   type GroupMode,
   type StatusBucket,
   toGroupMode,
   uniqueSorted,
 } from "@/lib/filter"
+import { statusLabel } from "@/lib/status"
 import { useIssues } from "@/queries"
 
 const FIELD =
   "rounded-md border border-line bg-bg px-2 py-1 text-sm text-text focus:border-accent focus:outline-none"
 
 function StatusChips({
+  chips,
   active,
   onChange,
 }: {
+  chips: string[]
   active: StatusBucket[]
   onChange: (next: StatusBucket[]) => void
 }) {
@@ -32,14 +36,15 @@ function StatusChips({
   }
 
   return (
-    <div className="flex items-center gap-1">
-      {ALL_BUCKETS.map((s) => {
+    <div className="flex flex-wrap items-center gap-1">
+      {chips.map((s) => {
         const on = active.includes(s)
 
         return (
           <button
             key={s}
             type="button"
+            aria-pressed={on}
             onClick={() => {
               toggle(s)
             }}
@@ -48,10 +53,10 @@ function StatusChips({
                 ? "border-line text-text"
                 : "border-transparent text-muted line-through opacity-50"
             }`}
-            title={on ? `hide ${s}` : `show ${s}`}
+            title={on ? `hide ${statusLabel(s)}` : `show ${statusLabel(s)}`}
           >
             <StatusDot status={s} />
-            {s.replace("_", " ")}
+            {statusLabel(s)}
           </button>
         )
       })}
@@ -71,8 +76,10 @@ export function FilterBar({
   onGroupMode?: (m: GroupMode) => void
 }) {
   const { data: issues } = useIssues()
+  const { buckets, isDone } = useStatusMeta()
   // Memoised so the derived lists below keep a stable dependency.
   const all = useMemo(() => issues ?? [], [issues])
+
   const types = useMemo(() => uniqueSorted(all.map((i) => i.issue_type)), [all])
 
   const assignees = useMemo(
@@ -81,18 +88,28 @@ export function FilterBar({
   )
 
   const owners = useMemo(() => uniqueSorted(all.map((i) => i.owner)), [all])
-  const labels = useMemo(() => facetLabels(all, filters), [all, filters])
+
+  const labels = useMemo(
+    () => facetLabels(all, filters, isDone),
+    [all, filters, isDone],
+  )
 
   const matched = useMemo(
-    () => applyFilters(all, filters).length,
-    [all, filters],
+    () => applyFilters(all, filters, isDone).length,
+    [all, filters, isDone],
+  )
+
+  const chips = useMemo(
+    () => facetStatusChips(all, filters, buckets, isDone),
+    [all, buckets, filters, isDone],
   )
 
   const set = (patch: Partial<Filters>) => {
     onChange({ ...filters, ...patch })
   }
 
-  const dirty = JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS)
+  const reset = emptyFilters(buckets)
+  const dirty = JSON.stringify(filters) !== JSON.stringify(reset)
 
   return (
     <div className="flex flex-col gap-2 border-b border-line bg-bg px-5 py-3">
@@ -188,7 +205,7 @@ export function FilterBar({
           <button
             type="button"
             onClick={() => {
-              onChange(EMPTY_FILTERS)
+              onChange(reset)
             }}
             className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-sm text-muted hover:text-text"
           >
@@ -213,6 +230,7 @@ export function FilterBar({
         </span>
       </div>
       <StatusChips
+        chips={chips}
         active={filters.statuses}
         onChange={(statuses) => {
           set({ statuses })

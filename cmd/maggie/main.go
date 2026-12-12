@@ -32,12 +32,12 @@ var Version = "dev"
 var webFS embed.FS
 
 var (
-	idRe       = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-	statusRe   = regexp.MustCompile(`^(open|in_progress|blocked|deferred|closed)$`)
-	priorityRe = regexp.MustCompile(`^[0-4]$`)
-	actorRe    = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}$`) // GitHub username shape
-	labelRe    = regexp.MustCompile(`^[A-Za-z0-9._:/-]{1,64}$`)
-	depTypeRe  = regexp.MustCompile(`^(blocks|relates-to|parent)$`)
+	idRe         = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	statusNameRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+	priorityRe   = regexp.MustCompile(`^[0-4]$`)
+	actorRe      = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}$`) // GitHub username shape
+	labelRe      = regexp.MustCompile(`^[A-Za-z0-9._:/-]{1,64}$`)
+	depTypeRe    = regexp.MustCompile(`^(blocks|relates-to|parent)$`)
 )
 
 func main() {
@@ -160,6 +160,9 @@ func routes(bd *beads.Client, actors []string, web fs.FS) *http.ServeMux {
 	}))
 	mux.HandleFunc("/api/issues", jsonHandler(func(r *http.Request) ([]byte, error) {
 		return bd.List(r.Context(), parseList(r))
+	}))
+	mux.HandleFunc("/api/statuses", jsonHandler(func(r *http.Request) ([]byte, error) {
+		return bd.Statuses(r.Context())
 	}))
 	mux.HandleFunc("/api/issue", jsonHandler(func(r *http.Request) ([]byte, error) {
 		id := r.URL.Query().Get("id")
@@ -310,7 +313,7 @@ func assetCacheControl(p string) string {
 func parseList(r *http.Request) beads.ListOpts {
 	q := r.URL.Query()
 	o := beads.ListOpts{All: q.Get("all") == "true"}
-	if s := q.Get("status"); statusRe.MatchString(s) {
+	if s := q.Get("status"); statusNameRe.MatchString(s) {
 		o.Status = s
 	}
 	if p := q.Get("priority"); priorityRe.MatchString(p) {
@@ -354,7 +357,7 @@ type depBody struct {
 func (b updateBody) fields() (beads.UpdateFields, error) {
 	var f beads.UpdateFields
 	if b.Status != "" {
-		if !statusRe.MatchString(b.Status) {
+		if !statusNameRe.MatchString(b.Status) {
 			return f, errBadRequest("invalid status")
 		}
 		f.Status = b.Status

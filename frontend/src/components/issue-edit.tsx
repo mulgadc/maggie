@@ -4,7 +4,9 @@ import { type MouseEvent, type ReactNode, useId, useState } from "react"
 import type { DepType, Issue, UpdatePayload } from "@/api"
 import { LabelChip, PriorityBadge, StatusBadge } from "@/components/badges"
 import { Markdown } from "@/components/markdown"
-import { ALL_STATUSES, allLabels } from "@/lib/filter"
+import { useStatusMeta } from "@/components/status-meta"
+import { allLabels } from "@/lib/filter"
+import { statusLabel } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import { useActors, useAddComment, useAddDep, useUpdateIssue } from "@/queries"
 
@@ -261,21 +263,18 @@ function InlineText({
 
 export function StatusEditor({ issue, actor }: Ctx) {
   const { patch, disabled } = usePatch(issue, actor)
+  const { statuses } = useStatusMeta()
 
   return (
     <ChipEditor
       value={issue.status}
       disabled={disabled}
       onChange={(v) => {
-        const status = ALL_STATUSES.find((s) => s === v)
-
-        if (status) {
-          patch({ status })
-        }
+        patch({ status: v })
       }}
-      options={ALL_STATUSES.map((s) => ({
-        value: s,
-        label: s.replace("_", " "),
+      options={statuses.map((s) => ({
+        value: s.name,
+        label: statusLabel(s.name),
       }))}
     >
       <StatusBadge status={issue.status} />
