@@ -43,7 +43,7 @@
     "eslint-plugin-react-you-might-not-need-an-effect": "^1.4.0",
     "oxc-transform-react": "^0.158.0",
     "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0",
+    "oxlint": "1.96.0",
     "oxlint-tsgolint": "^7.0.2009",
     "tailwindcss": "^4.3.5",
     "typescript": "7.0.2",
