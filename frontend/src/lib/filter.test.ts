@@ -26,7 +26,12 @@ import {
   toSortKey,
   uniqueSorted,
 } from "@/lib/filter"
-import { CORE_STATUSES } from "@/lib/status"
+import {
+  CORE_STATUSES,
+  FALLBACK_STATUSES,
+  statusBuckets,
+  withObservedStatuses,
+} from "@/lib/status"
 
 function issue(id: string, over: Partial<Issue> = {}): Issue {
   return {
@@ -587,6 +592,32 @@ describe("bucketOf", () => {
     expect(
       bucketOf(issue("b", { issue_type: "finding", status: "archived" })),
     ).toBe("finding")
+  })
+})
+
+describe("statuses missing from the bd list", () => {
+  const rows = [issue("a"), issue("b", { status: "review" })]
+
+  it("drops the issue when buckets come only from a stale bd list", () => {
+    const buckets = statusBuckets(FALLBACK_STATUSES)
+
+    expect(applyFilters(rows, emptyFilters(buckets)).map((i) => i.id)).toEqual([
+      "a",
+    ])
+  })
+
+  it("keeps the issue once observed statuses join the buckets", () => {
+    const buckets = statusBuckets(
+      withObservedStatuses(
+        FALLBACK_STATUSES,
+        rows.map((i) => i.status),
+      ),
+    )
+
+    expect(applyFilters(rows, emptyFilters(buckets)).map((i) => i.id)).toEqual([
+      "a",
+      "b",
+    ])
   })
 })
 

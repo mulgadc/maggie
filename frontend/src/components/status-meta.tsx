@@ -10,8 +10,9 @@ import {
   statusColor,
   statusList,
   statusRank,
+  withObservedStatuses,
 } from "@/lib/status"
-import { useStatuses } from "@/queries"
+import { useIssues, useStatuses } from "@/queries"
 
 export interface StatusMeta {
   statuses: StatusInfo[]
@@ -42,7 +43,26 @@ const StatusMetaContext = createContext<StatusMeta>(FALLBACK_META)
 
 export function StatusMetaProvider({ children }: { children: ReactNode }) {
   const { data } = useStatuses()
-  const meta = useMemo(() => metaFor(statusList(data)), [data])
+  const { data: issues } = useIssues()
+
+  // Keyed on the distinct status names so a routine issue refetch keeps the
+  // same meta object and does not invalidate every consumer's memos.
+  const observed = useMemo(
+    () =>
+      [...new Set((issues ?? []).map((i) => i.status))].toSorted().join("\n"),
+    [issues],
+  )
+
+  const meta = useMemo(
+    () =>
+      metaFor(
+        withObservedStatuses(
+          statusList(data),
+          observed ? observed.split("\n") : [],
+        ),
+      ),
+    [data, observed],
+  )
 
   return (
     <StatusMetaContext.Provider value={meta}>

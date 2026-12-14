@@ -45,6 +45,25 @@ export function statusList(response?: StatusesResponse): StatusInfo[] {
   return out
 }
 
+// withObservedStatuses appends statuses seen on issues but missing from the
+// bd list (stale cache, failed endpoint) as "unspecified", so no issue is
+// filtered out or left without a board column.
+export function withObservedStatuses(
+  list: StatusInfo[],
+  observed: Iterable<string>,
+): StatusInfo[] {
+  const known = new Set(list.map((s) => s.name))
+
+  const extra = [...new Set(observed)]
+    .filter((name) => name !== "" && !known.has(name))
+    .toSorted()
+
+  return [
+    ...list,
+    ...extra.map((name): StatusInfo => ({ name, category: "unspecified" })),
+  ]
+}
+
 // statusBuckets is the full filter universe: the five core statuses, the
 // "finding" pseudo-status, then every other bd status in bd order.
 export function statusBuckets(list: StatusInfo[]): string[] {

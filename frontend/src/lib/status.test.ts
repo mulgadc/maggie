@@ -11,6 +11,7 @@ import {
   statusLabel,
   statusList,
   statusRank,
+  withObservedStatuses,
 } from "@/lib/status"
 
 const RESPONSE: StatusesResponse = {
@@ -66,6 +67,42 @@ describe("statusList", () => {
     })
 
     expect(list).toEqual([{ name: "open", category: "active" }])
+  })
+})
+
+describe("withObservedStatuses", () => {
+  it("appends statuses missing from the bd list as unspecified, sorted", () => {
+    const list = withObservedStatuses(FALLBACK_STATUSES, [
+      "review",
+      "open",
+      "hooked",
+      "review",
+    ])
+
+    expect(list.slice(0, FALLBACK_STATUSES.length)).toEqual(FALLBACK_STATUSES)
+    expect(list.slice(FALLBACK_STATUSES.length)).toEqual([
+      { name: "hooked", category: "unspecified" },
+      { name: "review", category: "unspecified" },
+    ])
+  })
+
+  it("keeps bd's category for a status bd already reports", () => {
+    expect(withObservedStatuses(LIST, ["review", "test"])).toEqual(LIST)
+  })
+
+  it("ignores an empty status", () => {
+    expect(withObservedStatuses(FALLBACK_STATUSES, [""])).toEqual(
+      FALLBACK_STATUSES,
+    )
+  })
+
+  it("makes an observed status a filter bucket that is neither done nor actionable", () => {
+    const list = withObservedStatuses(FALLBACK_STATUSES, ["review"])
+
+    expect(statusBuckets(list)).toContain("review")
+    expect(isDone("review", list)).toBe(false)
+    expect(isActionable("review", list)).toBe(false)
+    expect(statusRank("review", list)).toBeUndefined()
   })
 })
 
