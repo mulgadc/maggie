@@ -20,6 +20,14 @@ const edge = (from: string, to: string, dashed = false): Edge => ({
 
 const ids = (issues: Issue[]) => issues.map((i) => i.id)
 
+const customRank = (status: string) => {
+  if (status === "test") {
+    return 0
+  }
+
+  return status === "open" ? 1 : undefined
+}
+
 describe("suggestSequence", () => {
   it("drops issues that are not actionable", () => {
     const rows = [
@@ -84,6 +92,21 @@ describe("suggestSequence", () => {
     ]
 
     expect(ids(suggestSequence(rows, []))).toEqual(["b", "a"])
+  })
+
+  it("ignores a custom status under the default rank", () => {
+    const rows = [issue("a"), issue("b", { status: "test" })]
+
+    expect(ids(suggestSequence(rows, []))).toEqual(["a"])
+  })
+
+  it("ranks custom statuses through a caller-provided rank", () => {
+    const rows = [
+      issue("a", { priority: 0 }),
+      issue("b", { status: "test", priority: 4 }),
+    ]
+
+    expect(ids(suggestSequence(rows, [], 16, customRank))).toEqual(["b", "a"])
   })
 
   it("puts blocked work last among the statuses", () => {

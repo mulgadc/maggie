@@ -10,6 +10,8 @@ import {
   buildLabelGroups,
   DEFAULT_SORT,
   EMPTY_FILTERS,
+  emptyFilters,
+  facetStatusChips,
   type Filters,
   filtersToParams,
   globToRegExp,
@@ -24,6 +26,12 @@ import {
   toSortKey,
   uniqueSorted,
 } from "@/lib/filter"
+import {
+  CORE_STATUSES,
+  FALLBACK_STATUSES,
+  statusBuckets,
+  withObservedStatuses,
+} from "@/lib/status"
 
 function issue(id: string, over: Partial<Issue> = {}): Issue {
   return {
@@ -40,6 +48,9 @@ const filters = (over: Partial<Filters> = {}): Filters => ({
   ...EMPTY_FILTERS,
   ...over,
 })
+
+const doneOrArchived = (status: string) =>
+  status === "closed" || status === "archived"
 
 describe("globToRegExp", () => {
   it("expands * to match any run of characters", () => {
@@ -203,14 +214,42 @@ describe("paramsToFilters", () => {
     ])
   })
 
-  it("drops status values that are not real statuses", () => {
-    expect(paramsToFilters({ st: "open,wontfix" }).statuses).toEqual(["open"])
+  // The full bucket universe is supplied by the caller; a custom status from bd
+  // survives a shared URL once it is part of that set.
+  it("keeps custom statuses that are in the bucket universe", () => {
+    const buckets = [...ALL_BUCKETS, "review"]
+
+    expect(paramsToFilters({ st: "open,review" }, buckets).statuses).toEqual([
+      "open",
+      "review",
+    ])
+  })
+
+  it("drops status values outside the bucket universe", () => {
+    expect(paramsToFilters({ st: "open,review" }).statuses).toEqual(["open"])
+    expect(paramsToFilters({ st: "open,Not A Status" }).statuses).toEqual([
+      "open",
+    ])
+  })
+
+  it("uses the live buckets when the URL has no status filter", () => {
+    const buckets = ["open", "review", "finding"]
+
+    expect(paramsToFilters({}, buckets).statuses).toEqual(buckets)
+  })
+
+  it("dedupes repeated status values", () => {
+    const buckets = [...ALL_BUCKETS, "review"]
+
+    expect(
+      paramsToFilters({ st: "open,open,review" }, buckets).statuses,
+    ).toEqual(["open", "review"])
   })
 
   // A URL carrying only junk statuses would otherwise filter everything out and
   // show an empty table with no way to tell why.
   it("falls back to all statuses when none survive parsing", () => {
-    expect(paramsToFilters({ st: "nonsense" }).statuses).toEqual(ALL_BUCKETS)
+    expect(paramsToFilters({ st: "nonsense!" }).statuses).toEqual(ALL_BUCKETS)
   })
 
   it("reads the remaining filters", () => {
@@ -260,6 +299,32 @@ describe("filtersToParams", () => {
     )
   })
 
+  it("omits the status list when every dynamic bucket is selected", () => {
+    const buckets = ["open", "review", "finding"]
+
+    expect(
+      filtersToParams(filters({ statuses: [...buckets] }), buckets).st,
+    ).toBeUndefined()
+  })
+
+  it("keeps a custom status in st even when every known bucket is selected", () => {
+    const buckets = ["open", "closed", "finding"]
+
+    expect(
+      filtersToParams(filters({ statuses: [...buckets, "review"] }), buckets)
+        .st,
+    ).toBe("open,closed,finding,review")
+  })
+
+  it("round-trips a custom status through the URL", () => {
+    const buckets = [...ALL_BUCKETS, "review", "test"]
+    const f = filters({ statuses: ["review", "test"] })
+    const p = filtersToParams(f, buckets)
+
+    expect(p.st).toBe("review,test")
+    expect(paramsToFilters(p, buckets).statuses).toEqual(["review", "test"])
+  })
+
   it("round-trips a non-default filter set", () => {
     const f = filters({
       text: "log",
@@ -273,6 +338,67 @@ describe("filtersToParams", () => {
     })
 
     expect(paramsToFilters(filtersToParams(f))).toEqual(f)
+  })
+})
+
+describe("facetStatusChips", () => {
+  const statusNames = [
+    ...CORE_STATUSES,
+    "finding",
+    "pinned",
+    "hooked",
+    "review",
+    "test",
+  ]
+
+  const base = [...CORE_STATUSES, "finding"]
+
+  it("always shows the core statuses and finding", () => {
+    expect(facetStatusChips([], filters(), statusNames)).toEqual(base)
+  })
+
+  it("shows a custom status when it has a matching row", () => {
+    const rows = [issue("r", { status: "review" })]
+
+    expect(facetStatusChips(rows, filters(), statusNames)).toEqual([
+      ...base,
+      "review",
+    ])
+  })
+
+  it("hides a zero custom status even when it is selected", () => {
+    expect(
+      facetStatusChips([], filters({ statuses: ["review"] }), statusNames),
+    ).toEqual(base)
+  })
+
+  it("hides a custom status whose rows fail another filter", () => {
+    const rows = [issue("r", { status: "review", priority: 2 })]
+
+    expect(
+      facetStatusChips(rows, filters({ priority: 0 }), statusNames),
+    ).toEqual(base)
+  })
+
+  it("counts chips by bucket, so findings stay under finding", () => {
+    const rows = [issue("f", { issue_type: "finding", status: "review" })]
+
+    expect(facetStatusChips(rows, filters(), statusNames)).toEqual(base)
+  })
+
+  it("keeps bd order after finding", () => {
+    const rows = [
+      issue("t", { status: "test" }),
+      issue("p", { status: "pinned" }),
+      issue("r", { status: "review" }),
+    ]
+
+    expect(facetStatusChips(rows, filters(), statusNames)).toEqual([
+      ...base,
+      "pinned",
+      "review",
+      "test",
+    ])
   })
 })
 
@@ -453,6 +579,59 @@ describe("bucketOf", () => {
     ).toBe("closed")
     expect(bucketOf(issue("b", { status: "in_progress" }))).toBe("in_progress")
   })
+
+  // A custom status in bd's done category must behave like closed, or a
+  // finished finding would keep inflating the finding pill.
+  it("treats a custom done status like closed for findings", () => {
+    expect(
+      bucketOf(
+        issue("a", { issue_type: "finding", status: "archived" }),
+        doneOrArchived,
+      ),
+    ).toBe("archived")
+    expect(
+      bucketOf(issue("b", { issue_type: "finding", status: "archived" })),
+    ).toBe("finding")
+  })
+})
+
+describe("statuses missing from the bd list", () => {
+  const rows = [issue("a"), issue("b", { status: "review" })]
+
+  it("drops the issue when buckets come only from a stale bd list", () => {
+    const buckets = statusBuckets(FALLBACK_STATUSES)
+
+    expect(applyFilters(rows, emptyFilters(buckets)).map((i) => i.id)).toEqual([
+      "a",
+    ])
+  })
+
+  it("keeps the issue once observed statuses join the buckets", () => {
+    const buckets = statusBuckets(
+      withObservedStatuses(
+        FALLBACK_STATUSES,
+        rows.map((i) => i.status),
+      ),
+    )
+
+    expect(applyFilters(rows, emptyFilters(buckets)).map((i) => i.id)).toEqual([
+      "a",
+      "b",
+    ])
+  })
+})
+
+describe("emptyFilters", () => {
+  it("uses the supplied status buckets", () => {
+    expect(emptyFilters(["open", "review"]).statuses).toEqual([
+      "open",
+      "review",
+    ])
+  })
+
+  it("defaults to the built-in buckets", () => {
+    expect(emptyFilters().statuses).toEqual(ALL_BUCKETS)
+  })
 })
 
 describe("finding and owner filters", () => {
@@ -475,6 +654,28 @@ describe("finding and owner filters", () => {
 
   it("filters by owner", () => {
     expect(ids(filters({ owner: "mrk@mulgadc.com" }))).toEqual(["o1"])
+  })
+
+  it("applies a custom done predicate to findings", () => {
+    const findings = [
+      issue("f1", { issue_type: "finding", status: "archived" }),
+      issue("f2", { issue_type: "finding" }),
+    ]
+
+    expect(
+      applyFilters(
+        findings,
+        filters({ statuses: ["archived"] }),
+        doneOrArchived,
+      ).map((i) => i.id),
+    ).toEqual(["f1"])
+    expect(
+      applyFilters(
+        findings,
+        filters({ statuses: ["finding"] }),
+        doneOrArchived,
+      ).map((i) => i.id),
+    ).toEqual(["f2"])
   })
 
   it("round-trips finding and owner through the URL params", () => {

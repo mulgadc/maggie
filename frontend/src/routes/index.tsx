@@ -17,6 +17,7 @@ import {
   StatusBadge,
   StatusDot,
 } from "@/components/badges"
+import { useStatusMeta } from "@/components/status-meta"
 import {
   allPrefixes,
   idPrefix,
@@ -24,19 +25,14 @@ import {
   uniqueSorted,
 } from "@/lib/filter"
 import { prereqIds, suggestSequence } from "@/lib/sequence"
+import { CORE_STATUSES, statusLabel } from "@/lib/status"
 import { useGraph, useIssues, useReady } from "@/queries"
 
 export const Route = createFileRoute("/")({
   component: Dashboard,
 })
 
-const STATUS_ORDER: Status[] = [
-  "open",
-  "in_progress",
-  "blocked",
-  "deferred",
-  "closed",
-]
+const CORE_STATUS_SET = new Set<string>(CORE_STATUSES)
 
 // useFocus persists the chosen identity (an assignee or an id prefix) so the
 // dashboard can highlight one person's work without any login. Format is
@@ -72,6 +68,7 @@ function Dashboard() {
   const { data: issues, isLoading, error } = useIssues()
   const { data: readyData } = useReady()
   const { data: edgesData } = useGraph()
+  const { statuses, isDone, isActionable, rank } = useStatusMeta()
   const [focus, setFocus] = useFocus()
 
   const all = useMemo(() => issues ?? [], [issues])
@@ -99,30 +96,43 @@ function Dashboard() {
   const sequence = useMemo(() => {
     const pool = matchesFocus ? all.filter(matchesFocus) : all
 
-    return suggestSequence(pool, edges, 5)
-  }, [all, edges, matchesFocus])
+    return suggestSequence(pool, edges, 5, rank)
+  }, [all, edges, matchesFocus, rank])
 
   const prereqs = useMemo(() => prereqIds(sequence, edges), [sequence, edges])
 
   const counts = useMemo(() => {
-    const c = {
-      open: 0,
-      in_progress: 0,
-      blocked: 0,
-      deferred: 0,
-      closed: 0,
-    } satisfies Record<Status, number>
+    const c: Record<string, number> = {}
+
+    for (const s of CORE_STATUSES) {
+      c[s] = 0
+    }
 
     for (const i of all) {
-      c[i.status] += 1
+      c[i.status] = (c[i.status] ?? 0) + 1
     }
 
     return c
   }, [all])
 
+  // Cards are the five core statuses plus bd statuses with at least one issue
+  // globally; finding stays a filter bucket, not a card.
+  const cards = useMemo(() => {
+    const extra = statuses
+      .map((s) => s.name)
+      .filter(
+        (name) =>
+          !CORE_STATUS_SET.has(name) &&
+          name !== "finding" &&
+          (counts[name] ?? 0) > 0,
+      )
+
+    return [...CORE_STATUSES, ...extra]
+  }, [counts, statuses])
+
   const openIssues = useMemo(
-    () => all.filter((i) => i.status !== "closed"),
-    [all],
+    () => all.filter((i) => !isDone(i.status)),
+    [all, isDone],
   )
 
   const priBars = useMemo(() => {
@@ -177,14 +187,8 @@ function Dashboard() {
   // Selector lists only identities that have actionable (sequenceable) work, so
   // people whose beads are all closed/deferred do not show an empty sequence.
   const actionable = useMemo(
-    () =>
-      all.filter(
-        (i) =>
-          i.status === "open" ||
-          i.status === "in_progress" ||
-          i.status === "blocked",
-      ),
-    [all],
+    () => all.filter((i) => isActionable(i.status)),
+    [all, isActionable],
   )
 
   const assignees = useMemo(
@@ -220,11 +224,11 @@ function Dashboard() {
             await toTable({})
           }}
         />
-        {STATUS_ORDER.map((s) => (
+        {cards.map((s) => (
           <StatCard
             key={s}
-            label={s.replace("_", " ")}
-            value={counts[s]}
+            label={statusLabel(s)}
+            value={counts[s] ?? 0}
             status={s}
             onClick={async () => {
               await toTable({ st: s })

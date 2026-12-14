@@ -13,6 +13,7 @@ import {
   StatusEditor,
 } from "@/components/issue-edit"
 import { Markdown } from "@/components/markdown"
+import { useStatusMeta } from "@/components/status-meta"
 import { useActor } from "@/lib/actor"
 import { useIssue, useIssues } from "@/queries"
 
@@ -74,14 +75,16 @@ function DepList({
   items?: DepRef[]
   onSelect: (id: string) => void
 }) {
+  const { isDone } = useStatusMeta()
+
   if (!items?.length) {
     return null
   }
 
-  // Show every link (open and closed); closed ones sort last and are dimmed so a
-  // closed parent/relation is still visible rather than hidden entirely.
+  // Show every link (open and closed); done ones sort last and are dimmed so a
+  // finished parent/relation is still visible rather than hidden entirely.
   const sorted = items.toSorted(
-    (a, b) => (a.status === "closed" ? 1 : 0) - (b.status === "closed" ? 1 : 0),
+    (a, b) => Number(isDone(a.status)) - Number(isDone(b.status)),
   )
 
   return (
@@ -98,13 +101,13 @@ function DepList({
                 onSelect(d.id)
               }}
               className={`flex w-full items-center gap-2 rounded-md border border-line bg-bg px-2 py-1.5 text-left hover:border-accent ${
-                d.status === "closed" ? "opacity-55" : ""
+                isDone(d.status) ? "opacity-55" : ""
               }`}
             >
               <StatusDot status={d.status} />
               <span className="font-mono text-xs text-accent">{d.id}</span>
               <span
-                className={`truncate text-sm ${d.status === "closed" ? "line-through" : ""}`}
+                className={`truncate text-sm ${isDone(d.status) ? "line-through" : ""}`}
               >
                 {d.title}
               </span>
@@ -224,6 +227,7 @@ export function IssueDetail({
 }) {
   const { data: issue, isLoading, error } = useIssue(id)
   const { data: allIssues } = useIssues()
+  const { isDone } = useStatusMeta()
   const [actor] = useActor()
   const issues = allIssues ?? []
   const open = id !== ""
@@ -307,7 +311,7 @@ export function IssueDetail({
               title="Notes"
               field="notes"
             />
-            {issue.status === "closed" && issue.close_reason ? (
+            {isDone(issue.status) && issue.close_reason ? (
               <Section title="Close Reason" body={issue.close_reason} />
             ) : null}
 

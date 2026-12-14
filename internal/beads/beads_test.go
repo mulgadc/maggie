@@ -190,6 +190,17 @@ func TestReadyArgs(t *testing.T) {
 	}
 }
 
+func TestStatusesArgs(t *testing.T) {
+	c, argv := newStub(t, "1")
+	if _, err := c.Statuses(t.Context()); err != nil {
+		t.Fatalf("Statuses: %v", err)
+	}
+	want := []string{"statuses", "--json"}
+	if got := readArgv(t, argv); !slices.Equal(got, want) {
+		t.Errorf("argv = %q, want %q", got, want)
+	}
+}
+
 // Show must ask for dependents and comments explicitly; bd returns counts only
 // by default, which would leave epic children and comment bodies out of the UI.
 func TestShowArgs(t *testing.T) {

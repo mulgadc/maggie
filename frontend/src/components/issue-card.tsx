@@ -1,16 +1,9 @@
 import { GitMerge, MessageSquare } from "lucide-react"
 
-import type { Issue, Status } from "@/api"
+import type { Issue } from "@/api"
 import { LabelChip, PriorityBadge, StatusBadge } from "@/components/badges"
+import { useStatusMeta } from "@/components/status-meta"
 import { cn } from "@/lib/utils"
-
-const STATUS_BORDER = {
-  open: "border-l-st-open",
-  in_progress: "border-l-st-in_progress",
-  blocked: "border-l-st-blocked",
-  deferred: "border-l-st-deferred",
-  closed: "border-l-st-closed",
-} satisfies Record<Status, string>
 
 export function IssueCard({
   issue,
@@ -19,6 +12,8 @@ export function IssueCard({
   issue: Issue
   onSelect: (id: string) => void
 }) {
+  const { color } = useStatusMeta()
+
   return (
     <button
       type="button"
@@ -28,8 +23,8 @@ export function IssueCard({
       className={cn(
         "mb-2.5 w-full rounded-lg border border-l-[3px] border-line bg-panel p-3 text-left",
         "transition-colors hover:border-accent",
-        STATUS_BORDER[issue.status],
       )}
+      style={{ borderLeftColor: color(issue.status) }}
     >
       <div className="font-mono text-xs text-accent">{issue.id}</div>
       <div className="mt-1 text-sm leading-snug">{issue.title}</div>

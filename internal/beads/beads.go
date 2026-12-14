@@ -75,7 +75,7 @@ func (c *Client) env() []string {
 // ListOpts holds the allowlisted filters for List. Empty fields are omitted;
 // callers must validate values before constructing this struct.
 type ListOpts struct {
-	Status   string // open|in_progress|blocked|deferred|closed
+	Status   string // any bd-valid status name
 	Priority string // 0-4
 	Limit    int    // 0 = bd default
 	All      bool   // include closed
@@ -110,6 +110,12 @@ func (c *Client) Ready(ctx context.Context) ([]byte, error) {
 	return c.run(ctx, "ready", "--json")
 }
 
+// Statuses returns the configured status set (built-in and custom) as raw bd
+// JSON.
+func (c *Client) Statuses(ctx context.Context) ([]byte, error) {
+	return c.run(ctx, "statuses", "--json")
+}
+
 // Show returns details for a single issue as raw bd JSON. bd defaults to
 // count-only for dependents and comments; --include-dependents streams the
 // full dependents list (so epic children appear) and --include-comments
@@ -122,7 +128,7 @@ func (c *Client) Show(ctx context.Context, id string) ([]byte, error) {
 // are omitted from the bd call; a nil pointer means "leave unchanged" while a
 // non-nil pointer (including "") is applied, so assignee can be cleared.
 type UpdateFields struct {
-	Status       string   // open|in_progress|blocked|deferred|closed
+	Status       string   // any bd-valid status name
 	Priority     string   // 0-4
 	Assignee     *string  // nil = unchanged, "" = clear
 	Description  *string  // nil = unchanged
