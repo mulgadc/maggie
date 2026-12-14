@@ -28,7 +28,7 @@ COPY frontend/ ./
 RUN pnpm build
 
 # --- maggie binary (go:embeds the bundle built above) ---
-FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS maggie-build
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS maggie-build
 ARG MAGGIE_VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum* ./
